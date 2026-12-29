@@ -98,6 +98,17 @@ export async function boot(options = {}) {
   const { window } = dom;
   const { document } = window;
 
+  // jsdom leaves SVG viewBox.baseVal empty; browsers expose the viewBox
+  // numbers, and the chart pointer math reads them.
+  Object.defineProperty(window.SVGSVGElement.prototype, 'viewBox', {
+    configurable: true,
+    get() {
+      const raw = this.getAttribute('viewBox');
+      const [x, y, width, height] = raw === null ? [0, 0, 0, 0] : raw.split(/\s+/).map(Number);
+      return { baseVal: { x, y, width, height } };
+    },
+  });
+
   // react-dom runs in Node's module scope, so it reads the DOM from globals.
   globalThis.window = window;
   globalThis.document = document;

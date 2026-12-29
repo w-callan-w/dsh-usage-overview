@@ -537,4 +537,284 @@ function estimateLabelWidth(label, fontSize) {
   window.close();
 }
 
+// ---- 15. The model donut follows the hovered bucket of the trend chart --------
+{
+  const nowMs = Date.now();
+  const DAY = 86400000;
+  const dayKeyAt = (ms) => {
+    const date = new Date(ms);
+    return `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
+  const day = (offset) => dayKeyAt(nowMs - offset * DAY);
+  const bucketTotals = () => ({
+    uncachedInputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    outputTokens: 0,
+  });
+  const stats = {
+    schemaVersion: 1,
+    generatedAt: nowMs,
+    panelId: 'usage-overview',
+    scope: { rangeDays: 30, windowStart: nowMs - 30 * DAY, sessionCount: 4, totalSessionCount: 4, liveSessionCount: 0 },
+    totals: {
+      ...bucketTotals(),
+      total: 4500000,
+      peakDayTokens: 3000000,
+      peakDay: day(0),
+      peakSessionTokens: 3000000,
+      activeDays: 3,
+      averageTokensPerActiveDay: 1500000,
+      turns: 3,
+      steps: 3,
+      currentStreak: 1,
+      longestStreak: 1,
+      cacheHitRate: null,
+    },
+    days: [
+      { day: day(10), total: 500000, totals: { ...bucketTotals(), outputTokens: 500000 }, sessions: 1, byModel: { 'opencode-go/model-a': 500000 } },
+      {
+        day: day(1),
+        total: 1000000,
+        totals: { ...bucketTotals(), outputTokens: 1000000 },
+        sessions: 1,
+        byModel: { 'opencode-go/model-a': 600000, 'deepseek/model-b': 400000 },
+      },
+      {
+        day: day(0),
+        total: 3000000,
+        totals: { ...bucketTotals(), outputTokens: 3000000 },
+        sessions: 2,
+        byModel: { 'opencode-go/model-a': 1000000, 'deepseek/model-b': 2000000 },
+      },
+    ],
+    models: [
+      { model: 'model-b', provider: 'deepseek', source: 'DeepSeek', totals: bucketTotals(), sessions: 2, calls: 2, turns: 2, total: 2400000 },
+      { model: 'model-a', provider: 'opencode-go', source: 'OpenCode Go', totals: bucketTotals(), sessions: 3, calls: 3, turns: 3, total: 2100000 },
+    ],
+  };
+  const { document, window, root, calls } = await boot({ stats });
+  await waitFor(() => document.querySelector('.dus-chart-host[data-chart="models"] svg'), { label: 'model trend chart' });
+  // Let the mount-time ResizeObserver pass settle so the svg node is stable.
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.ok(
+    calls.some((call) => call.url.includes('/stats') && call.url.includes('range=30d')),
+    'the default range is requested by its preset id',
+  );
+
+  const donutTotal = () => text(document.querySelector('.dus-donut-total'));
+  const modelPanel = () =>
+    [...document.querySelectorAll('.dus-panel')].find((panel) => panel.querySelector('h2')?.textContent === '模型用量');
+  const donutRows = () => [...document.querySelectorAll('.dus-model-row')];
+  const rowTokens = () => donutRows().map((row) => text(row.querySelector('.dus-model-tokens')));
+  const rowPercents = () => donutRows().map((row) => text(row.querySelector('.dus-model-pct')));
+
+  assert.equal(donutTotal(), '450.0万', 'donut starts on the whole range');
+  assert.equal(document.querySelector('.dus-donut-hint'), null, 'no bucket hint before hovering');
+  assert.equal(text(modelPanel().querySelector('.dus-panel-sub')), '近 30 日');
+  assert.equal(donutRows().length, 2, 'both models listed for the whole range');
+  const fullDots = donutRows().map((row) => row.querySelector('.dus-model-dot').getAttribute('style'));
+
+  const hoverLastBar = (which = 'last') => {
+    const svg = document.querySelector('.dus-chart-host[data-chart="models"] svg');
+    const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+    const rect = svg.getBoundingClientRect();
+    const scale = Math.min(rect.width / vw, rect.height / vh);
+    const offsetX = rect.left + (rect.width - vw * scale) / 2;
+    const offsetY = rect.top + (rect.height - vh * scale) / 2;
+    const bars = [...svg.querySelectorAll('.dus-stack-bar')];
+    const bar = bars[bars.length - 1];
+    const segment = bar.querySelector('.dus-stack-seg');
+    assert.ok(segment !== null, 'the last bar carries a segment');
+    const x = Number(segment.getAttribute('x')) + Number(segment.getAttribute('width')) / 2;
+    const y = Number(segment.getAttribute('y')) + 2;
+    svg.dispatchEvent(
+      new window.MouseEvent('mousemove', {
+        bubbles: true,
+        cancelable: true,
+        clientX: offsetX + (x - vx) * scale,
+        clientY: offsetY + (y - vy) * scale,
+      }),
+    );
+  };
+
+  // Hovering today's bar narrows the donut to today's split.
+  hoverLastBar();
+  await waitFor(() => donutTotal() === '300.0万', { label: 'donut follows today bucket' });
+  const todayLabel = `${String(new Date(nowMs).getMonth() + 1)}月${String(new Date(nowMs).getDate())}日`;
+  assert.equal(text(document.querySelector('.dus-donut-hint')), todayLabel);
+  assert.equal(text(modelPanel().querySelector('.dus-panel-sub')), todayLabel);
+  assert.deepEqual(rowTokens(), ['200.0万 tokens', '100.0万 tokens']);
+  assert.deepEqual(rowPercents(), ['66.67%', '33.33%']);
+  assert.equal(document.querySelectorAll('.dus-model-meta').length, 0, 'whole-range session counts are hidden for a bucket');
+  assert.deepEqual(
+    donutRows().map((row) => row.querySelector('.dus-model-dot').getAttribute('style')),
+    fullDots,
+    'a bucket keeps the colours the models have in the whole range',
+  );
+
+  // Leaving the chart restores the whole-range split.
+  document
+    .querySelector('.dus-chart-host[data-chart="models"] svg')
+    .dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+  await waitFor(() => donutTotal() === '450.0万', { label: 'donut restores on mouse leave' });
+  assert.equal(document.querySelector('.dus-donut-hint'), null);
+  assert.equal(text(modelPanel().querySelector('.dus-panel-sub')), '近 30 日');
+  assert.deepEqual(rowTokens(), ['240.0万 tokens', '210.0万 tokens']);
+
+  // Weekly granularity aggregates the hovered week instead of one day.
+  findButton(document, '每周').click();
+  await waitFor(
+    () => text(document.querySelector('.dus-trend-toggle .dus-seg-btn[aria-selected="true"]')) === '每周',
+    { label: 'weekly granularity' },
+  );
+  const weekStart = new Date(nowMs);
+  weekStart.setHours(0, 0, 0, 0);
+  weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+  const weekTotal = stats.days
+    .filter((entry) => {
+      const [year, month, date] = entry.day.split('-').map(Number);
+      return new Date(year, month - 1, date).getTime() >= weekStart.getTime();
+    })
+    .reduce((sum, entry) => sum + entry.total, 0);
+  hoverLastBar();
+  const weekText = `${(weekTotal / 10000).toFixed(1)}万`;
+  await waitFor(() => donutTotal() === weekText, { label: 'donut follows the hovered week' });
+  assert.equal(
+    text(document.querySelector('.dus-donut-hint')),
+    `${String(weekStart.getMonth() + 1)}月${String(weekStart.getDate())}日 当周`,
+  );
+
+  // Switching the time range drops any hovered bucket back to the new range.
+  findButton(document, '近 7 日').click();
+  await waitFor(() => text(modelPanel().querySelector('.dus-panel-sub')) === '近 7 日', { label: 'range label' });
+  assert.equal(document.querySelector('.dus-donut-hint'), null);
+  assert.equal(donutTotal(), '450.0万');
+  assert.ok(
+    calls.some((call) => call.url.includes('/stats') && call.url.includes('range=7d')),
+    'a shorter range is requested by its preset id',
+  );
+
+  root.unmount();
+  window.close();
+}
+
+// ---- 16. The Other switch folds low-share models into one gray slice --------
+{
+  const nowMs = Date.now();
+  const DAY = 86400000;
+  const dayKeyAt = (ms) => {
+    const date = new Date(ms);
+    return `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
+  const bucket = () => ({
+    uncachedInputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    outputTokens: 0,
+  });
+  const model = (name, provider, source, total) => ({
+    model: name,
+    provider,
+    source,
+    totals: bucket(),
+    sessions: 1,
+    calls: 1,
+    turns: 1,
+    total,
+  });
+  const stats = {
+    schemaVersion: 1,
+    generatedAt: nowMs,
+    panelId: 'usage-overview',
+    scope: { rangeDays: 30, windowStart: nowMs - 30 * DAY, sessionCount: 4, totalSessionCount: 4, liveSessionCount: 0 },
+    totals: {
+      ...bucket(),
+      total: 910000,
+      peakDayTokens: 910000,
+      peakDay: dayKeyAt(nowMs),
+      peakSessionTokens: 910000,
+      activeDays: 1,
+      averageTokensPerActiveDay: 910000,
+      turns: 4,
+      steps: 4,
+      currentStreak: 1,
+      longestStreak: 1,
+      cacheHitRate: null,
+    },
+    days: [
+      {
+        day: dayKeyAt(nowMs),
+        total: 910000,
+        totals: { ...bucket(), outputTokens: 910000 },
+        sessions: 4,
+        byModel: {
+          'opencode-go/model-a': 600000,
+          'deepseek/model-b': 300000,
+          'opencode-go/model-c': 8000,
+          'deepseek/model-d': 2000,
+        },
+      },
+    ],
+    models: [
+      model('model-a', 'opencode-go', 'OpenCode Go', 600000),
+      model('model-b', 'deepseek', 'DeepSeek', 300000),
+      model('model-c', 'opencode-go', 'OpenCode Go', 8000),
+      model('model-d', 'deepseek', 'DeepSeek', 2000),
+    ],
+  };
+  const { document, window, root } = await boot({ stats });
+  await waitFor(() => document.querySelector('.dus-chart-host[data-chart="models"] svg'), { label: 'model trend chart' });
+  await new Promise((resolve) => setTimeout(resolve, 80));
+
+  const rows = () => [...document.querySelectorAll('.dus-model-row')];
+  const rowNames = () => rows().map((row) => text(row.querySelector('.dus-model-name')));
+  const arcStrokes = () =>
+    [...document.querySelectorAll('.dus-donut-wrap svg circle')].map((node) => node.getAttribute('stroke'));
+  const stackFills = () =>
+    [...document.querySelectorAll('.dus-chart-host[data-chart="models"] .dus-stack-seg')].map((node) =>
+      node.getAttribute('fill'),
+    );
+  const trendLegend = () => [...document.querySelectorAll('.dus-chart-host[data-chart="tokens"] .dus-legend-item')];
+  const trendStrokes = () =>
+    [...document.querySelectorAll('.dus-chart-host[data-chart="tokens"] svg path')].map((node) =>
+      node.getAttribute('stroke'),
+    );
+
+  assert.equal(rows().length, 4, 'all models are listed while the switch is off');
+  assert.ok(!rowNames().some((name) => name.startsWith('Other')), 'no Other slice by default');
+  assert.equal(trendLegend().length, 4, 'the token trend starts with every model');
+  assert.ok(!trendStrokes().includes('#8b95a5'), 'no gray line in the token trend by default');
+  const toggle = () => document.querySelector('.dus-toolbar [role="switch"]');
+  assert.ok(toggle() !== null, 'the Other switch sits in the toolbar');
+  assert.equal(document.querySelector('.dus-panel [role="switch"]'), null, 'no switch left at the bottom of the panel');
+  assert.equal(toggle().getAttribute('aria-checked'), 'false');
+  assert.ok(toggle().getAttribute('aria-label').includes('1%'), 'the threshold is spelled out');
+  assert.ok(text(document.querySelector('.dus-toolbar .dus-other-toggle')).includes('Other'));
+
+  toggle().click();
+  await waitFor(() => rows().length === 3, { label: 'models folded into Other' });
+  assert.equal(toggle().getAttribute('aria-checked'), 'true');
+  assert.ok(rowNames().at(-1).startsWith('Other'), 'Other is the last row');
+  assert.equal(text(rows().at(-1).querySelector('.dus-model-tokens')), '1.0万 tokens');
+  assert.equal(text(rows().at(-1).querySelector('.dus-model-pct')), '1.10%');
+  assert.equal(text(rows().at(-1).querySelector('.dus-model-meta')), '2 个模型');
+  assert.equal(document.querySelector('.dus-donut-total').textContent, '91.0万');
+  assert.ok(arcStrokes().includes('#8b95a5'), 'Other is painted gray in the donut');
+  assert.ok(stackFills().includes('#8b95a5'), 'Other is painted gray in the trend chart');
+  assert.equal(trendLegend().length, 3, 'the token trend shows Other as one series');
+  assert.ok(text(trendLegend().at(-1)).includes('Other'), 'Other appears in the token trend legend');
+  assert.ok(trendStrokes().includes('#8b95a5'), 'Other is painted gray in the token trend');
+
+  toggle().click();
+  await waitFor(() => rows().length === 4, { label: 'models listed individually again' });
+  assert.equal(toggle().getAttribute('aria-checked'), 'false');
+  assert.ok(!arcStrokes().includes('#8b95a5'), 'the gray slice is gone');
+  assert.equal(trendLegend().length, 4, 'the token trend lists every model again');
+  assert.ok(!trendStrokes().includes('#8b95a5'), 'the gray line is gone');
+
+  root.unmount();
+  window.close();
+}
+
 console.log('render checks passed');

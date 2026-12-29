@@ -509,4 +509,26 @@ export const CSS = `.dus-root {
     .dus-spin { animation-duration: 2200ms; }
     .dus-heat-cell { transition: none; }
   }
+
+  .dus-other-toggle {
+    display: flex; align-items: center; gap: 8px; flex: none;
+    white-space: nowrap; padding: 0 4px 0 2px;
+  }
+  .dus-other-text { font-size: 12.5px; color: var(--dsw-alias-label-secondary); }
+  .dus-switch {
+    position: relative; flex: none; box-sizing: border-box;
+    width: 40px; height: 22px; padding: 0;
+    border-radius: 999px; border: 1px solid var(--dsw-alias-border-l2);
+    background: var(--dsw-alias-bg-layer-1); cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease;
+  }
+  .dus-switch-thumb {
+    position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+    background: var(--dsw-alias-label-primary);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    transition: transform 140ms ease, background 140ms ease;
+  }
+  .dus-switch[data-on] { background: var(--dus-accent); border-color: var(--dus-accent); }
+  .dus-switch[data-on] .dus-switch-thumb { transform: translateX(16px); background: #fff; }
+  .dus-switch:focus-visible { outline: 2px solid var(--dus-accent); outline-offset: 2px; }
   `;

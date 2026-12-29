@@ -6,6 +6,7 @@ import {
   RANGE_PRESETS,
   REALTIME_WINDOW_MINUTES,
   REFRESH_INTERVALS,
+  SERIES_COLORS,
   USAGE_REALTIME_PATH,
   USAGE_STATS_PATH,
   dayKeyOf,
@@ -51,9 +52,10 @@ function formatStatTokens(value) {
   return `${(value / 100000000).toFixed(2)}亿`;
 }
 
-async function fetchUsage({ range, signal }) {
-  const query = range === null ? 'all' : range;
-  const response = await fetch(`${USAGE_STATS_PATH}?range=${encodeURIComponent(query)}`, {
+async function fetchUsage({ rangeId, signal }) {
+  // The host API speaks the preset ids (`7d` / `30d` / `90d` / `all`). Sending
+  // the numeric day count silently falls back to 30 days for every range.
+  const response = await fetch(`${USAGE_STATS_PATH}?range=${encodeURIComponent(rangeId)}`, {
     method: 'GET',
     credentials: 'same-origin',
     headers: { accept: 'application/json' },
@@ -136,7 +138,7 @@ function useUsageDashboard() {
 
     void (async () => {
       try {
-        const document = await fetchUsage({ range, signal: controller.signal });
+        const document = await fetchUsage({ rangeId, signal: controller.signal });
         if (!active) return;
         lastDocumentAt.current = Date.now();
         setState({ status: 'ready', document, error: null });
@@ -154,7 +156,7 @@ function useUsageDashboard() {
       active = false;
       controller.abort();
     };
-  }, [range, reloadToken]);
+  }, [rangeId, reloadToken]);
 
   // The realtime payload is small and always fetched for the current minute, so it
   // is what every automatic and manual refresh updates first.
@@ -848,7 +850,30 @@ function RealtimePanel({ live }) {
   );
 }
 
-function Toolbar({ auto, setAuto, onRefresh, busy, live, groups }) {
+function OtherSwitch({ on, onToggle }) {
+  const hint = `把占比低于 ${String(OTHER_SHARE * 100)}% 的模型合并为 Other`;
+  return h(
+    'div',
+    { className: 'dus-other-toggle' },
+    h('span', { className: 'dus-other-text', title: hint }, 'Other'),
+    h(
+      'button',
+      {
+        type: 'button',
+        role: 'switch',
+        className: 'dus-switch',
+        'aria-checked': on,
+        'aria-label': hint,
+        title: hint,
+        'data-on': on ? '' : undefined,
+        onClick: onToggle,
+      },
+      h('span', { className: 'dus-switch-thumb' }),
+    ),
+  );
+}
+
+function Toolbar({ auto, setAuto, onRefresh, busy, live, groups, mergeOther, onToggleOther }) {
   const enabled = auto.enabled;
   return h(
     'div',
@@ -890,6 +915,7 @@ function Toolbar({ auto, setAuto, onRefresh, busy, live, groups }) {
     h(
       'div',
       { className: 'dus-toolbar-end' },
+      h(OtherSwitch, { on: mergeOther, onToggle: onToggleOther }),
       h(CardPicker, { groups }),
       h(RefreshButton, { onRefresh, busy }),
     ),
@@ -973,8 +999,98 @@ function RefreshIcon({ size = 14 }) {
   );
 }
 
+// Below this share a model joins the gray "Other" slice when the viewer turns
+// the switch on. The default stays the plain, every-model list.
+const OTHER_SHARE = 0.01;
+const OTHER_COLOR = '#8b95a5';
+const OTHER_MODEL = 'Other';
+const OTHER_PROVIDER = 'other';
+const OTHER_KEY = `${OTHER_PROVIDER}/${OTHER_MODEL}`;
+
+function mergeOtherModels(models) {
+  const total = models.reduce((sum, model) => sum + model.total, 0);
+  if (total <= 0) return null;
+  const kept = [];
+  const tail = [];
+  for (const model of models) {
+    if (model.total / total < OTHER_SHARE) tail.push(model);
+    else kept.push(model);
+  }
+  if (tail.length === 0) return null;
+  return {
+    models: [
+      ...kept,
+      {
+        model: OTHER_MODEL,
+        provider: OTHER_PROVIDER,
+        source: '低占比模型',
+        total: tail.reduce((sum, model) => sum + model.total, 0),
+        color: OTHER_COLOR,
+        meta: `${String(tail.length)} 个模型`,
+      },
+    ],
+    tailKeys: new Set(tail.map((model) => `${model.provider}/${model.model}`)),
+  };
+}
+
+function mergeOtherDays(days, tailKeys) {
+  return days.map((day) => {
+    let otherTotal = 0;
+    const byModel = {};
+    for (const [key, value] of Object.entries(day.byModel ?? {})) {
+      if (tailKeys.has(key)) otherTotal += value;
+      else byModel[key] = value;
+    }
+    if (otherTotal > 0) byModel[OTHER_KEY] = otherTotal;
+    return { ...day, byModel };
+  });
+}
+
+// The donut and its model list follow the bucket the pointer rests on in the
+// trend chart below, so the composition always matches the dated bar.
+function ModelUsagePanel({ days, models, rangeDays, scopeLabel }) {
+  const [focus, setFocus] = useState(null);
+
+  useEffect(() => {
+    setFocus(null);
+  }, [models, rangeDays]);
+
+  const donutModels = useMemo(() => {
+    if (focus === null) return models;
+    return models
+      .map((model) => ({
+        ...model,
+        total: focus.values[`${model.provider}/${model.model}`] ?? 0,
+        // The bucket only carries token totals; whole-range counts would lie.
+        sessions: undefined,
+        turns: undefined,
+      }))
+      .filter((model) => model.total > 0);
+  }, [models, focus]);
+
+  return h(
+    'section',
+    { className: 'dus-panel' },
+    h(
+      'div',
+      { className: 'dus-panel-head' },
+      h('h2', { className: 'dus-panel-title' }, '模型用量'),
+      h('div', { className: 'dus-head-spacer' }),
+      h('span', { className: 'dus-panel-sub' }, focus === null ? scopeLabel : focus.title),
+    ),
+    h(ModelDonut, { models: donutModels, periodLabel: focus === null ? null : focus.title }),
+    h(ModelUsageChart, {
+      days,
+      models,
+      rangeDays,
+      onBucketHover: setFocus,
+    }),
+  );
+}
+
 export function UsageDashboard() {
   const { rangeId, setRangeId, range, state, live, auto, setAuto, refresh } = useUsageDashboard();
+  const [mergeOther, setMergeOther] = useState(false);
   const cardState = useVisibleItems({
     storageKey: CARDS_STORAGE_KEY,
     allIds: STAT_CARD_IDS,
@@ -1005,18 +1121,40 @@ export function UsageDashboard() {
     [document_],
   );
 
-  const series = useMemo(
+  // Colours are assigned on the whole-range split so a hidden model never
+  // shifts the colours of the remaining ones when the donut narrows to a bucket.
+  const coloredModels = useMemo(
     () =>
-      modelsWithUsage.map((model) => ({
-        key: `${model.provider}/${model.model}`,
-        model: model.model,
-        provider: model.provider,
-        source: model.source,
+      modelsWithUsage.map((model, index) => ({
+        ...model,
+        color: SERIES_COLORS[index % SERIES_COLORS.length],
       })),
     [modelsWithUsage],
   );
 
   const days = document_?.days ?? [];
+
+  // One shared view of the model split: the Other switch changes the donut,
+  // its list, the stacked chart and the provider/model line chart together.
+  const modelView = useMemo(() => {
+    if (!mergeOther) return { days, models: coloredModels };
+    const merged = mergeOtherModels(coloredModels);
+    if (merged === null) return { days, models: coloredModels };
+    return { days: mergeOtherDays(days, merged.tailKeys), models: merged.models };
+  }, [mergeOther, days, coloredModels]);
+
+  const series = useMemo(
+    () =>
+      modelView.models.map((model) => ({
+        key: `${model.provider}/${model.model}`,
+        model: model.model,
+        provider: model.provider,
+        source: model.source,
+        color: model.color,
+      })),
+    [modelView.models],
+  );
+
   const now = document_?.generatedAt ?? Date.now();
 
   const realtimePanel = () => h(RealtimePanel, { key: 'realtime', live });
@@ -1048,7 +1186,7 @@ export function UsageDashboard() {
         ),
         series.length === 0
           ? h('div', { className: 'dus-state', style: { padding: '48px 0' } }, h('div', { className: 'dus-state-desc' }, '这个时间范围内还没有模型调用记录。'))
-          : h(TokenTrend, { days, series, rangeDays: range }),
+          : h(TokenTrend, { days: modelView.days, series, rangeDays: range }),
       ),
     cache: () =>
       h(
@@ -1062,17 +1200,13 @@ export function UsageDashboard() {
         h(TokenCacheRate, { days, rangeDays: range }),
       ),
     models: () =>
-      h(
-        'section',
-        { className: 'dus-panel', key: 'models' },
-        h(
-          'div',
-          { className: 'dus-panel-head' },
-          h('h2', { className: 'dus-panel-title' }, '模型用量'),
-        ),
-        h(ModelDonut, { models: modelsWithUsage }),
-        h(ModelUsageChart, { days, models: modelsWithUsage, rangeDays: range }),
-      ),
+      h(ModelUsagePanel, {
+        key: 'models',
+        days: modelView.days,
+        models: modelView.models,
+        rangeDays: range,
+        scopeLabel: rangeLabel(rangeId),
+      }),
     realtime: realtimePanel,
   };
 
@@ -1109,6 +1243,10 @@ export function UsageDashboard() {
           busy: state.status === 'refreshing',
           live,
           groups,
+          mergeOther,
+          onToggleOther: () => {
+            setMergeOther((value) => !value);
+          },
         }),
 
         state.status === 'error' && document_ === null

@@ -30,12 +30,18 @@ stacked day/week chart.
 - **Token activity** — a year of daily usage as a Sunday-aligned heatmap with
   five intensity levels.
 - **Daily token trend** — one smoothed line per provider route, with a shared
-  crosshair and per-route legend totals.
+  crosshair and per-route legend totals. With the Other switch on, routes below a
+  1% share fold into one gray Other line.
 - **Daily cache hit rate** — input-token weighted cache hit rate per day, with
   gaps for days that had no input tokens.
 - **Model usage** — a donut chart, an attributed model list (provider source,
   sessions, turns, tokens, share), and a stacked daily/weekly usage chart.
-- **Range selector** — 7, 30, 90 days, or all time.
+  Hovering a day/week bar narrows the donut and list to that bucket's split.
+- **Other switch** — in the toolbar, off by default and shows every model
+  individually. When on, models below a 1% share fold into one gray Other slice
+  across the donut, model list, stacked chart, and daily token trend chart.
+- **Range selector** — 7, 30, 90 days, or all time; the donut and model list are
+  recomputed for the chosen range too.
 - **Fluid layout** — sized against the panel, not the window; the card strip,
   model panel, range control, and charts adapt continuously to the available
   width.
@@ -104,12 +110,19 @@ Open **用量统计** in the sidebar.
   selector. Each of the last 60 minutes has one bar; hovering shows that minute's
   total, top models, and call count.
 - The range selector controls the headline metrics, the daily token trend, the
-  cache-rate chart, and the model usage trend.
+  cache-rate chart, and the model usage panel (donut, list, daily/weekly chart).
 - The activity heatmap always draws a year grid; the range selector does not
   change its window.
 - Hovering a chart raises exact figures for the hovered day or week.
 - The model usage chart has a **每日 / 每周** switch. Weeks start on Monday; a
   partial week at either end of the range remains visible.
+- Hovering a bar in the stacked model trend narrows the donut and model list to
+  that day or week; leaving the chart restores the whole range, and changing the
+  granularity or the range resets the hovered bucket.
+- The **Other** switch in the toolbar is off by default. When on, models below a
+  1% share of the range total fold into one gray Other slice in the donut, model
+  list, stacked chart, and daily token trend chart; turning it off restores the
+  individual rows.
 - On narrow panels the heatmap scrolls horizontally and opens at the most recent
   weeks.
 
