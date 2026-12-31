@@ -856,7 +856,7 @@ function modelMetaText(model) {
   return typeof model.meta === 'string' ? model.meta : null;
 }
 
-export function ModelDonut({ models, periodLabel = null }) {
+export function ModelDonut({ models }) {
   const [activeKey, setActiveKey] = useState(null);
   const [tipAnchor, setTipAnchor] = useState(null);
   const size = 220;
@@ -889,7 +889,7 @@ export function ModelDonut({ models, periodLabel = null }) {
     return h(
       'div',
       { className: 'dus-state', style: { padding: '40px 0' } },
-      h('div', { className: 'dus-state-desc' }, periodLabel === null ? '这个时间范围内还没有模型用量。' : '这个时段还没有模型用量。'),
+      h('div', { className: 'dus-state-desc' }, '这个时间范围内还没有模型用量。'),
     );
   }
 
@@ -953,7 +953,6 @@ export function ModelDonut({ models, periodLabel = null }) {
         { className: 'dus-donut-center' },
         h('div', { className: 'dus-donut-total' }, formatTokensZh(total)),
         h('div', { className: 'dus-donut-unit' }, 'tokens'),
-        periodLabel !== null && h('div', { className: 'dus-donut-hint' }, periodLabel),
       ),
     ),
     h(
@@ -1014,11 +1013,10 @@ export function ModelDonut({ models, periodLabel = null }) {
   );
 }
 
-export function ModelUsageChart({ days, models, rangeDays, onBucketHover = null }) {
+export function ModelUsageChart({ days, models, rangeDays }) {
   const [granularity, setGranularity] = useState('day');
   const [hoverIndex, setHoverIndex] = useState(null);
   const [hoverAnchor, setHoverAnchor] = useState(null);
-  const hoveredBucket = useRef(null);
   const { host, width } = useMeasuredWidth();
 
   const height = Math.round(Math.max(200, Math.min(300, 150 + width * 0.14)));
@@ -1099,36 +1097,12 @@ export function ModelUsageChart({ days, models, rangeDays, onBucketHover = null 
     return { buckets, series, values, peak, usableWidth, usableHeight, slot, bars, gridLines, ticks, xOf, yOf };
   }, [days, models, rangeDays, granularity, width, height, padTop, padRight, padBottom, padLeft, peak]);
 
-  // A new range (or a refreshed document) invalidates any bucket the pointer
-  // was resting on, so the donut drops back to the whole-range split.
+  // A new range (or a refreshed document) invalidates the bucket the pointer
+  // was resting on.
   useEffect(() => {
-    hoveredBucket.current = null;
     setHoverIndex(null);
     setHoverAnchor(null);
   }, [days, models, rangeDays]);
-
-  const publishBucket = (index) => {
-    if (typeof onBucketHover !== 'function') return;
-    if (index === null) {
-      onBucketHover(null);
-      return;
-    }
-    const bucket = plot.buckets[index];
-    if (bucket === undefined) {
-      onBucketHover(null);
-      return;
-    }
-    const values = {};
-    for (const item of plot.series) {
-      const value = bucket.byModel.get(item.key) ?? 0;
-      if (value > 0) values[item.key] = value;
-    }
-    const title =
-      granularity === 'week'
-        ? bucket.title
-        : `${String(bucket.date.getMonth() + 1)}月${String(bucket.date.getDate())}日`;
-    onBucketHover({ key: bucket.key, title, values });
-  };
 
   const empty = models.length === 0 || plot.values.every((value) => value <= 0);
   const hover = hoverIndex === null ? null : (plot.bars[hoverIndex] ?? null);
@@ -1145,8 +1119,6 @@ export function ModelUsageChart({ days, models, rangeDays, onBucketHover = null 
     setGranularity(next);
     setHoverIndex(null);
     setHoverAnchor(null);
-    hoveredBucket.current = null;
-    if (typeof onBucketHover === 'function') onBucketHover(null);
   };
 
   return h(
@@ -1213,8 +1185,6 @@ export function ModelUsageChart({ days, models, rangeDays, onBucketHover = null 
                 onMouseLeave: () => {
                   setHoverIndex(null);
                   setHoverAnchor(null);
-                  hoveredBucket.current = null;
-                  publishBucket(null);
                 },
                 onMouseMove: (event) => {
                   const svg = event.currentTarget;
@@ -1223,10 +1193,6 @@ export function ModelUsageChart({ days, models, rangeDays, onBucketHover = null 
                   const index = Math.floor((local.x - padLeft) / plot.slot);
                   const clamped = Math.max(0, Math.min(plot.bars.length - 1, index));
                   setHoverIndex(clamped);
-                  if (hoveredBucket.current !== clamped) {
-                    hoveredBucket.current = clamped;
-                    publishBucket(clamped);
-                  }
                   const bar = plot.bars[clamped];
                   if (bar.total > 0) {
                     const screen = viewBoxToClient(svg, bar.x, bar.top);

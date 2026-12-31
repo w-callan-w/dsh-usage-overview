@@ -537,7 +537,7 @@ function estimateLabelWidth(label, fontSize) {
   window.close();
 }
 
-// ---- 15. The model donut follows the hovered bucket of the trend chart --------
+// ---- 15. The trend hover stays local and never changes the donut or list ----
 {
   const nowMs = Date.now();
   const DAY = 86400000;
@@ -608,14 +608,17 @@ function estimateLabelWidth(label, fontSize) {
   const donutRows = () => [...document.querySelectorAll('.dus-model-row')];
   const rowTokens = () => donutRows().map((row) => text(row.querySelector('.dus-model-tokens')));
   const rowPercents = () => donutRows().map((row) => text(row.querySelector('.dus-model-pct')));
+  const trendTip = () => modelPanel().querySelector('.dus-model-trend .dus-tip');
+  const splitMarkup = () => modelPanel().querySelector('.dus-split').innerHTML;
 
   assert.equal(donutTotal(), '450.0万', 'donut starts on the whole range');
-  assert.equal(document.querySelector('.dus-donut-hint'), null, 'no bucket hint before hovering');
   assert.equal(text(modelPanel().querySelector('.dus-panel-sub')), '近 30 日');
   assert.equal(donutRows().length, 2, 'both models listed for the whole range');
-  const fullDots = donutRows().map((row) => row.querySelector('.dus-model-dot').getAttribute('style'));
+  assert.deepEqual(rowTokens(), ['240.0万 tokens', '210.0万 tokens']);
+  assert.deepEqual(rowPercents(), ['53.33%', '46.67%']);
+  const wholeRangeSplit = splitMarkup();
 
-  const hoverLastBar = (which = 'last') => {
+  const hoverBar = (offsetFromLast = 0) => {
     const svg = document.querySelector('.dus-chart-host[data-chart="models"] svg');
     const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
     const rect = svg.getBoundingClientRect();
@@ -623,9 +626,10 @@ function estimateLabelWidth(label, fontSize) {
     const offsetX = rect.left + (rect.width - vw * scale) / 2;
     const offsetY = rect.top + (rect.height - vh * scale) / 2;
     const bars = [...svg.querySelectorAll('.dus-stack-bar')];
-    const bar = bars[bars.length - 1];
+    const bar = bars[bars.length - 1 - offsetFromLast];
+    assert.ok(bar !== undefined, 'the hovered bar exists');
     const segment = bar.querySelector('.dus-stack-seg');
-    assert.ok(segment !== null, 'the last bar carries a segment');
+    assert.ok(segment !== null, 'the hovered bar carries a segment');
     const x = Number(segment.getAttribute('x')) + Number(segment.getAttribute('width')) / 2;
     const y = Number(segment.getAttribute('y')) + 2;
     svg.dispatchEvent(
@@ -638,58 +642,66 @@ function estimateLabelWidth(label, fontSize) {
     );
   };
 
-  // Hovering today's bar narrows the donut to today's split.
-  hoverLastBar();
-  await waitFor(() => donutTotal() === '300.0万', { label: 'donut follows today bucket' });
-  const todayLabel = `${String(new Date(nowMs).getMonth() + 1)}月${String(new Date(nowMs).getDate())}日`;
-  assert.equal(text(document.querySelector('.dus-donut-hint')), todayLabel);
-  assert.equal(text(modelPanel().querySelector('.dus-panel-sub')), todayLabel);
-  assert.deepEqual(rowTokens(), ['200.0万 tokens', '100.0万 tokens']);
-  assert.deepEqual(rowPercents(), ['66.67%', '33.33%']);
-  assert.equal(document.querySelectorAll('.dus-model-meta').length, 0, 'whole-range session counts are hidden for a bucket');
+  // Hovering today's trend bar shows its tooltip without touching the donut.
+  hoverBar();
+  await waitFor(() => trendTip() !== null, { label: 'trend hover tooltip' });
+  assert.equal(text(trendTip().querySelector('.dus-tip-title')), day(0));
   assert.deepEqual(
-    donutRows().map((row) => row.querySelector('.dus-model-dot').getAttribute('style')),
-    fullDots,
-    'a bucket keeps the colours the models have in the whole range',
+    [...trendTip().querySelectorAll('.dus-tip-row')].map(text),
+    ['总计 300.0万 tokens', 'model-b 200.0万 tokens', 'model-a 100.0万 tokens'],
   );
+  assert.equal(splitMarkup(), wholeRangeSplit, 'daily hover leaves the donut and model list DOM unchanged');
+  assert.equal(document.querySelectorAll('.dus-model-row[data-active]').length, 0);
+  assert.equal(text(modelPanel().querySelector('.dus-panel-sub')), '近 30 日');
+  assert.equal(donutTotal(), '450.0万');
+  assert.deepEqual(rowTokens(), ['240.0万 tokens', '210.0万 tokens']);
+  assert.deepEqual(rowPercents(), ['53.33%', '46.67%']);
+  assert.equal(document.querySelectorAll('.dus-model-meta').length, 2);
 
-  // Leaving the chart restores the whole-range split.
+  // Moving across columns updates only the trend tooltip.
+  hoverBar(1);
+  await waitFor(() => text(trendTip()?.querySelector('.dus-tip-title')) === day(1), {
+    label: 'trend tooltip follows the pointer to another bar',
+  });
+  assert.deepEqual(
+    [...trendTip().querySelectorAll('.dus-tip-row')].map(text),
+    ['总计 100.0万 tokens', 'model-b 40.0万 tokens', 'model-a 60.0万 tokens'],
+  );
+  assert.equal(splitMarkup(), wholeRangeSplit, 'moving between bars leaves the donut and model list DOM unchanged');
+
+  // Leaving the chart clears the trend tooltip; the donut stays put.
   document
     .querySelector('.dus-chart-host[data-chart="models"] svg')
     .dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
-  await waitFor(() => donutTotal() === '450.0万', { label: 'donut restores on mouse leave' });
-  assert.equal(document.querySelector('.dus-donut-hint'), null);
-  assert.equal(text(modelPanel().querySelector('.dus-panel-sub')), '近 30 日');
-  assert.deepEqual(rowTokens(), ['240.0万 tokens', '210.0万 tokens']);
+  await waitFor(() => trendTip() === null, { label: 'trend tooltip clears on mouse leave' });
+  assert.equal(splitMarkup(), wholeRangeSplit);
+  assert.equal(donutTotal(), '450.0万');
 
-  // Weekly granularity aggregates the hovered week instead of one day.
+  // Weekly hover also stays local and never narrows the whole-range split.
   findButton(document, '每周').click();
   await waitFor(
     () => text(document.querySelector('.dus-trend-toggle .dus-seg-btn[aria-selected="true"]')) === '每周',
     { label: 'weekly granularity' },
   );
+  assert.equal(trendTip(), null, 'switching granularity clears the trend tooltip');
+  assert.equal(splitMarkup(), wholeRangeSplit);
   const weekStart = new Date(nowMs);
   weekStart.setHours(0, 0, 0, 0);
   weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
-  const weekTotal = stats.days
-    .filter((entry) => {
-      const [year, month, date] = entry.day.split('-').map(Number);
-      return new Date(year, month - 1, date).getTime() >= weekStart.getTime();
-    })
-    .reduce((sum, entry) => sum + entry.total, 0);
-  hoverLastBar();
-  const weekText = `${(weekTotal / 10000).toFixed(1)}万`;
-  await waitFor(() => donutTotal() === weekText, { label: 'donut follows the hovered week' });
-  assert.equal(
-    text(document.querySelector('.dus-donut-hint')),
-    `${String(weekStart.getMonth() + 1)}月${String(weekStart.getDate())}日 当周`,
-  );
+  const weekLabel = `${String(weekStart.getMonth() + 1)}月${String(weekStart.getDate())}日 当周`;
+  hoverBar();
+  await waitFor(() => text(trendTip()?.querySelector('.dus-tip-title')) === weekLabel, {
+    label: 'weekly hover tooltip',
+  });
+  assert.equal(splitMarkup(), wholeRangeSplit, 'weekly hover leaves the donut and model list DOM unchanged');
+  assert.equal(text(modelPanel().querySelector('.dus-panel-sub')), '近 30 日');
+  assert.equal(donutRows().length, 2);
 
-  // Switching the time range drops any hovered bucket back to the new range.
+  // Changing the range clears the hovered trend bucket, not the donut split.
   findButton(document, '近 7 日').click();
   await waitFor(() => text(modelPanel().querySelector('.dus-panel-sub')) === '近 7 日', { label: 'range label' });
-  assert.equal(document.querySelector('.dus-donut-hint'), null);
-  assert.equal(donutTotal(), '450.0万');
+  await waitFor(() => trendTip() === null, { label: 'range change clears the trend tooltip' });
+  assert.equal(splitMarkup(), wholeRangeSplit);
   assert.ok(
     calls.some((call) => call.url.includes('/stats') && call.url.includes('range=7d')),
     'a shorter range is requested by its preset id',

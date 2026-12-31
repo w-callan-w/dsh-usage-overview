@@ -35,8 +35,9 @@ stacked day/week chart.
 - **Daily cache hit rate** — input-token weighted cache hit rate per day, with
   gaps for days that had no input tokens.
 - **Model usage** — a donut chart, an attributed model list (provider source,
-  sessions, turns, tokens, share), and a stacked daily/weekly usage chart.
-  Hovering a day/week bar narrows the donut and list to that bucket's split.
+  sessions, turns, tokens, share), and a stacked daily/weekly usage chart. The donut
+  and list always show the full current-range split; hovering the chart only raises
+  a tooltip for that day or week and never updates the donut.
 - **Other switch** — in the toolbar, off by default and shows every model
   individually. When on, models below a 1% share fold into one gray Other slice
   across the donut, model list, stacked chart, and daily token trend chart.
@@ -113,12 +114,11 @@ Open **用量统计** in the sidebar.
   cache-rate chart, and the model usage panel (donut, list, daily/weekly chart).
 - The activity heatmap always draws a year grid; the range selector does not
   change its window.
-- Hovering a chart raises exact figures for the hovered day or week.
+- Hovering a chart raises detailed figures for the hovered day or week.
 - The model usage chart has a **每日 / 每周** switch. Weeks start on Monday; a
   partial week at either end of the range remains visible.
-- Hovering a bar in the stacked model trend narrows the donut and model list to
-  that day or week; leaving the chart restores the whole range, and changing the
-  granularity or the range resets the hovered bucket.
+- Hovering a bar in the stacked model trend shows only that day's or week's usage
+  tooltip; the donut and model list above keep the full current-range split.
 - The **Other** switch in the toolbar is off by default. When on, models below a
   1% share of the range total fold into one gray Other slice in the donut, model
   list, stacked chart, and daily token trend chart; turning it off restores the

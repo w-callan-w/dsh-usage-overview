@@ -1046,28 +1046,7 @@ function mergeOtherDays(days, tailKeys) {
   });
 }
 
-// The donut and its model list follow the bucket the pointer rests on in the
-// trend chart below, so the composition always matches the dated bar.
 function ModelUsagePanel({ days, models, rangeDays, scopeLabel }) {
-  const [focus, setFocus] = useState(null);
-
-  useEffect(() => {
-    setFocus(null);
-  }, [models, rangeDays]);
-
-  const donutModels = useMemo(() => {
-    if (focus === null) return models;
-    return models
-      .map((model) => ({
-        ...model,
-        total: focus.values[`${model.provider}/${model.model}`] ?? 0,
-        // The bucket only carries token totals; whole-range counts would lie.
-        sessions: undefined,
-        turns: undefined,
-      }))
-      .filter((model) => model.total > 0);
-  }, [models, focus]);
-
   return h(
     'section',
     { className: 'dus-panel' },
@@ -1076,14 +1055,13 @@ function ModelUsagePanel({ days, models, rangeDays, scopeLabel }) {
       { className: 'dus-panel-head' },
       h('h2', { className: 'dus-panel-title' }, '模型用量'),
       h('div', { className: 'dus-head-spacer' }),
-      h('span', { className: 'dus-panel-sub' }, focus === null ? scopeLabel : focus.title),
+      h('span', { className: 'dus-panel-sub' }, scopeLabel),
     ),
-    h(ModelDonut, { models: donutModels, periodLabel: focus === null ? null : focus.title }),
+    h(ModelDonut, { models }),
     h(ModelUsageChart, {
       days,
       models,
       rangeDays,
-      onBucketHover: setFocus,
     }),
   );
 }
@@ -1121,8 +1099,8 @@ export function UsageDashboard() {
     [document_],
   );
 
-  // Colours are assigned on the whole-range split so a hidden model never
-  // shifts the colours of the remaining ones when the donut narrows to a bucket.
+  // Colours are assigned on the whole-range split so hiding low-share models
+  // or merging them into Other never shifts the remaining models' colours.
   const coloredModels = useMemo(
     () =>
       modelsWithUsage.map((model, index) => ({

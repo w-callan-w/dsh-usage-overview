@@ -254,12 +254,6 @@ export const CSS = `.dus-root {
     font-variant-numeric: tabular-nums;
   }
   .dus-donut-unit { font-size: 11px; color: var(--dsw-alias-label-secondary); }
-  .dus-donut-hint {
-    margin-top: 3px; max-width: 118px;
-    font-size: 10.5px; line-height: 1.3;
-    color: var(--dsw-alias-label-secondary);
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
 
   .dus-model-list {
     display: flex; flex-direction: column; gap: 2px;
